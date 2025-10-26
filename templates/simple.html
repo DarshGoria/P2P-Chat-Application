@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple P2P Chat</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .glass {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .message {
+            max-width: 70%;
+            word-wrap: break-word;
+        }
+        .message.sent {
+            background: #4CAF50;
+            color: white;
+            margin-left: auto;
+            border-radius: 15px 15px 0 15px;
+        }
+        .message.received {
+            background: white;
+            margin-right: auto;
+            border-radius: 15px 15px 15px 0;
+        }
+    </style>
+</head>
+<body class="p-4">
+    <div class="max-w-4xl mx-auto">
+        <!-- Connection Setup -->
+        <div id="setup" class="glass rounded-xl p-6 mb-4 text-white">
+            <h1 class="text-2xl font-bold mb-4">Simple P2P Chat</h1>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-sm mb-1">Your Name</label>
+                    <input type="text" id="name" class="w-full p-2 rounded bg-white/10 border border-white/20 text-white" value="User">
+                </div>
+                <div>
+                    <label class="block text-sm mb-1">Port to Listen On</label>
+                    <input type="text" id="port" class="w-full p-2 rounded bg-white/10 border border-white/20 text-white" value="3000">
+                </div>
+                <div class="flex items-end">
+                    <button id="listen" class="w-full p-2 bg-green-500 hover:bg-green-600 rounded text-white transition-colors">
+                        Start Listening
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Connect to Peer -->
+        <div id="connect" class="glass rounded-xl p-6 mb-4 text-white hidden">
+            <h2 class="text-xl font-semibold mb-4">Connect to Peer</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-sm mb-1">Peer IP</label>
+                    <input type="text" id="peerIp" class="w-full p-2 rounded bg-white/10 border border-white/20 text-white" value="127.0.0.1">
+                </div>
+                <div>
+                    <label class="block text-sm mb-1">Peer Port</label>
+                    <input type="text" id="peerPort" class="w-full p-2 rounded bg-white/10 border border-white/20 text-white">
+                </div>
+                <div class="flex items-end">
+                    <button id="connectPeer" class="w-full p-2 bg-blue-500 hover:bg-blue-600 rounded text-white transition-colors">
+                        Connect
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat Area -->
+        <div id="chat" class="glass rounded-xl overflow-hidden hidden">
+            <div id="messages" class="h-96 p-4 overflow-y-auto space-y-2"></div>
+            <div class="p-4 border-t border-white/10">
+                <div class="flex gap-2">
+                    <input type="text" id="message" 
+                           class="flex-1 p-2 rounded bg-white/10 border border-white/20 text-white" 
+                           placeholder="Type a message...">
+                    <button id="send" 
+                            class="px-4 py-2 bg-blue-500 hover:bg-blue-600 rounded text-white transition-colors">
+                        Send
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let peer = null;
+        let myPort = null;
+        let channelMap = new Map();
+
+        document.getElementById('listen').onclick = async () => {
+            myPort = parseInt(document.getElementById('port').value);
+            const myName = document.getElementById('name').value;
+
+            try {
+                // Create a peer connection to listen for incoming connections
+                peer = new RTCPeerConnection();
+                
+                // Create a data channel for sending messages
+                const channel = peer.createDataChannel('chat');
+                setupChannel(channel);
+
+                // Show connect section
+                document.getElementById('connect').classList.remove('hidden');
+                document.getElementById('chat').classList.remove('hidden');
+
+                // Handle incoming data channels
+                peer.ondatachannel = (event) => {
+                    setupChannel(event.channel);
+                };
+
+                console.log(`Listening on port ${myPort}`);
+            } catch (err) {
+                console.error('Error starting peer:', err);
+                alert('Error starting peer: ' + err.message);
+            }
+        };
+
+        document.getElementById('connectPeer').onclick = async () => {
+            const peerIp = document.getElementById('peerIp').value;
+            const peerPort = parseInt(document.getElementById('peerPort').value);
+
+            try {
+                // Create a peer connection
+                const newPeer = new RTCPeerConnection();
+                
+                // Create a data channel
+                const channel = newPeer.createDataChannel('chat');
+                setupChannel(channel);
+
+                // Create and send offer
+                const offer = await newPeer.createOffer();
+                await newPeer.setLocalDescription(offer);
+
+                // Show chat area
+                document.getElementById('chat').classList.remove('hidden');
+
+                console.log(`Connected to peer at ${peerIp}:${peerPort}`);
+            } catch (err) {
+                console.error('Error connecting to peer:', err);
+                alert('Error connecting to peer: ' + err.message);
+            }
+        };
+
+        function setupChannel(channel) {
+            channel.onopen = () => {
+                console.log('Channel opened');
+                channelMap.set(channel.label, channel);
+            };
+
+            channel.onclose = () => {
+                console.log('Channel closed');
+                channelMap.delete(channel.label);
+            };
+
+            channel.onmessage = (event) => {
+                const message = JSON.parse(event.data);
+                appendMessage(message, false);
+            };
+        }
+
+        document.getElementById('send').onclick = sendMessage;
+        document.getElementById('message').onkeypress = (e) => {
+            if (e.key === 'Enter') sendMessage();
+        };
+
+        function sendMessage() {
+            const messageInput = document.getElementById('message');
+            const text = messageInput.value.trim();
+            if (!text) return;
+
+            const message = {
+                text,
+                sender: document.getElementById('name').value,
+                timestamp: new Date().toISOString()
+            };
+
+            // Send to all open channels
+            for (const channel of channelMap.values()) {
+                if (channel.readyState === 'open') {
+                    channel.send(JSON.stringify(message));
+                }
+            }
+
+            // Add to chat
+            appendMessage(message, true);
+            messageInput.value = '';
+        }
+
+        function appendMessage(message, isSent) {
+            const messages = document.getElementById('messages');
+            const div = document.createElement('div');
+            div.className = `message p-3 ${isSent ? 'sent' : 'received'}`;
+            
+            const time = new Date(message.timestamp).toLocaleTimeString();
+            div.innerHTML = `
+                <div class="text-sm opacity-75">${isSent ? 'You' : message.sender}</div>
+                <div>${message.text}</div>
+                <div class="text-xs opacity-50">${time}</div>
+            `;
+            
+            messages.appendChild(div);
+            messages.scrollTop = messages.scrollHeight;
+        }
+    </script>
+</body>
+</html>

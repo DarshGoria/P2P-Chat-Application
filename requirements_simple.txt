@@ -1,0 +1,3 @@
+# Simple P2P Chat dependencies
+flask==2.0.3
+werkzeug==2.0.3
